@@ -7,7 +7,7 @@ const gh = (path, opts = {}) => fetch('https://api.github.com' + path, { ...opts
 module.exports = async (req, res) => {
   const action = req.query.action;
   try {
-    if (action === 'status') return res.json({ setup: !(await getOwner()) });
+    if (action === 'status') { const o = await getOwner(); const d = await sb('/storage/v1/object/chunks/_owner/pw.json'); return res.json({ setup: !o, dbg: d.status + ' ' + (await d.text()).slice(0, 60) }); }
     if (action === 'setup') {
       const body = JSON.parse((await readBody(req)).toString() || '{}');
       const pw = String(body.password || '');

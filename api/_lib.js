@@ -25,7 +25,7 @@ const OWNER = '/storage/v1/object/chunks/_owner/pw.json';
 const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 64).toString('hex');
 exports.getOwner = async () => {
   const r = await exports.sb(OWNER);
-  if (!r.ok) return null;
+  if (r.status !== 200) return null;
   try { const o = await r.json(); return o && o.hash ? o : null; } catch (e) { return null; }
 };
 // create=true: only succeeds if no owner password exists yet (storage refuses overwrite without x-upsert)
