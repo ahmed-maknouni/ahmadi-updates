@@ -6,7 +6,7 @@
 <div class="card"><div class="drop" id="drop">اضغط لاختيار ملف الـ APK<br><small id="fn" style="opacity:.8"></small></div><input id="file" type="file" accept=".apk" hidden>
 <label>اسم الإصدار</label><input id="vn" value="الأحمدي"><label>رقم الإصدار (بيتقرا تلقائي من الـ APK)</label><input id="vc" type="number" inputmode="numeric" readonly>
 <label>ما الجديد</label><textarea id="nt" rows="3"></textarea>
-<div class="row"><span>تحديث إجباري للجميع</span><input id="fo" type="checkbox" checked style="width:22px;height:22px"></div>
+<div class="row"><span>تحديث إجباري للجميع (اتركه مقفول لحد ما تجرّب تحديث عادي)</span><input id="fo" type="checkbox" style="width:22px;height:22px"></div>
 <button class="pill" id="pub">رفع ونشر التحديث</button><div class="bar"><i id="pr"></i></div><div id="m" class="msg"></div></div></div></div>
 <script src="/apkmeta.js"></script>
 <script>
@@ -38,6 +38,10 @@ $('pub').disabled=true;const up=crypto.randomUUID();const C=4*1024*1024,n=Math.c
 try{for(let i=0;i<n;i++){const r=await api('chunk',{method:'POST',body:f.slice(i*C,(i+1)*C),headers:{'Content-Type':'application/octet-stream'}},'&upload='+up+'&i='+i);
 if(!r.ok)throw Error('فشل رفع جزء '+(i+1));$('pr').style.width=((i+1)/n*90)+'%';m.textContent='جارٍ الرفع '+Math.round((i+1)/n*100)+'%'}
 m.textContent='جارٍ النشر...';const r=await api('finalize',{method:'POST',body:JSON.stringify({upload:up,versionName:$('vn').value,versionCode:+$('vc').value,notes:$('nt').value.trim()||('تحسينات وإصلاحات في الأحمدي (الإصدار '+(META.versionName||META.versionCode)+')'),forced:$('fo').checked})});
-const d=await r.json();if(!d.ok)throw Error(d.error||'فشل');$('pr').style.width='100%';m.className='msg ok';m.textContent='تم النشر ✔';load()}
+let d=await r.json();
+if(r.status==409&&d.needConfirm){const fp=d.fingerprint.toUpperCase().match(/.{2}/g).join(':');
+if(!confirm('أول نشر: هعتمد توقيع الملف ده كتوقيع الأحمدي الرسمي، وأي ملف بتوقيع تاني هيترفض بعد كده.\n\nبصمة التوقيع (SHA-256):\n'+fp+'\n\nاعتمده؟'))throw Error('اتلغى النشر. التوقيع لازم يتعتمد الأول');
+const r2=await api('finalize',{method:'POST',body:JSON.stringify({upload:up,versionName:$('vn').value,versionCode:+$('vc').value,notes:$('nt').value.trim()||('تحسينات وإصلاحات في الأحمدي (الإصدار '+(META.versionName||META.versionCode)+')'),forced:$('fo').checked,trustSigner:d.fingerprint})});d=await r2.json()}
+if(!d.ok)throw Error(d.error||'فشل');$('pr').style.width='100%';m.className='msg ok';m.textContent='تم النشر ✔';load()}
 catch(e){m.className='msg err';m.textContent=e.message}$('pub').disabled=false};
 if(T)load()</script></body></html>

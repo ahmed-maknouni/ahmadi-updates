@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { signerFingerprints } = require('./_apk');
 const { sb, latest, makeToken, checkToken, passwordOk, getOwner, saveOwner, readBody } = require('./_lib');
 const gh = (path, opts = {}) => fetch('https://api.github.com' + path, { ...opts, headers: {
   Authorization: 'Bearer ' + process.env.GITHUB_TOKEN, Accept: 'application/vnd.github+json',
@@ -58,6 +59,19 @@ module.exports = async (req, res) => {
       for (const o of list) parts.push(Buffer.from(await (await sb(`/storage/v1/object/chunks/${upload}/${o.name}`)).arrayBuffer()));
       const apk = Buffer.concat(parts);
       if (apk.slice(0, 2).toString() !== 'PK') return res.status(400).json({ error: 'الملف مش APK' });
+      let fps;
+      try { fps = signerFingerprints(apk); } catch (e) { fps = []; }
+      if (!fps.length) return res.status(400).json({ error: 'مش قادر أقرا توقيع الملف. لازم يكون موقّع بتوقيع v2 أو v3 (الافتراضي في Gradle)' });
+      let known = (process.env.KNOWN_SIGNERS || '').toLowerCase().split(/[\s,]+/).filter(Boolean);
+      const sr = await sb('/storage/v1/object/chunks/_owner/signer.json');
+      if (sr.status === 200) { try { known = known.concat((await sr.json()).fps || []); } catch (e) {} }
+      if (known.length) {
+        if (!fps.some(f => known.includes(f))) return res.status(400).json({ error: 'توقيع الملف مش هو توقيع الأحمدي المعتمد. اترفض عشان الأمان: لازم الـ APK يتبني بنفس مفتاح التوقيع بتاع الإصدارات القديمة (الملف ده توقيعه ' + fps[0].slice(0, 16).toUpperCase() + '...)' });
+      } else {
+        if (!m.trustSigner || !fps.includes(String(m.trustSigner).toLowerCase())) return res.status(409).json({ needConfirm: true, fingerprint: fps[0] });
+        await sb('/storage/v1/object/chunks/_owner/signer.json', { method: 'POST', body: JSON.stringify({ fps: [String(m.trustSigner).toLowerCase()] }),
+          headers: { 'Content-Type': 'application/json', 'x-upsert': 'false' } });
+      }
       const sha256 = crypto.createHash('sha256').update(apk).digest('hex');
       const repo = process.env.GITHUB_REPO; // e.g. owner/ahmadi-releases
       const tag = 'v' + versionCode;
@@ -71,7 +85,7 @@ module.exports = async (req, res) => {
       if (!asset.browser_download_url) return res.status(500).json({ error: 'رفع GitHub فشل' });
       const ins = await sb('/rest/v1/releases', { method: 'POST', body: JSON.stringify({
         version_code: versionCode, version_name: versionName, notes: notes || '', apk_url: asset.browser_download_url,
-        sha256, size_bytes: apk.length, forced: forced !== false }),
+        sha256, size_bytes: apk.length, forced: forced === true }),
         headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' } });
       if (!ins.ok) return res.status(500).json({ error: 'قاعدة البيانات رفضت' });
       await sb('/storage/v1/object/chunks', { method: 'DELETE', body: JSON.stringify({ prefixes: list.map(o => `${upload}/${o.name}`) }),
