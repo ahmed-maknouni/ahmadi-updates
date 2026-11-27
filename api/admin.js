@@ -46,7 +46,8 @@ module.exports = async (req, res) => {
     if (action === 'finalize') {
       const m = JSON.parse((await readBody(req)).toString());
       const { upload, versionName, versionCode, notes, forced } = m;
-      if (!/^[a-f0-9-]{8,40}$/.test(upload) || !versionName || !Number.isInteger(versionCode)) return res.status(400).json({ error: 'بيانات ناقصة' });
+      if (!/^[a-f0-9-]{8,40}$/.test(upload) || !versionName) return res.status(400).json({ error: 'بيانات ناقصة' });
+      if (!Number.isInteger(versionCode) || versionCode < 1) return res.status(400).json({ error: 'رقم الإصدار لازم يكون رقم صحيح من غير كسور أو حروف (مثال: 12)' });
       const cur = await latest();
       if (cur && versionCode <= cur.version_code) return res.status(400).json({ error: `رقم الإصدار لازم يكون أكبر من ${cur.version_code}` });
       const list = await (await sb('/storage/v1/object/list/chunks', { method: 'POST',
