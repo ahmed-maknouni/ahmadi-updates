@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { sb, latest, makeToken, checkToken, passwordOk, readBody } = require('./_lib');
+const { sb, latest, makeToken, checkToken, passwordOk, getOwner, saveOwner, readBody } = require('./_lib');
 const gh = (path, opts = {}) => fetch('https://api.github.com' + path, { ...opts, headers: {
   Authorization: 'Bearer ' + process.env.GITHUB_TOKEN, Accept: 'application/vnd.github+json',
   'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'ahmadi-updates', ...(opts.headers || {}) } });
@@ -7,13 +7,29 @@ const gh = (path, opts = {}) => fetch('https://api.github.com' + path, { ...opts
 module.exports = async (req, res) => {
   const action = req.query.action;
   try {
+    if (action === 'status') return res.json({ setup: !(await getOwner()) });
+    if (action === 'setup') {
+      const body = JSON.parse((await readBody(req)).toString() || '{}');
+      const pw = String(body.password || '');
+      if (pw.length < 8) return res.status(400).json({ error: 'كلمة السر لازم تكون 8 حروف أو أكتر' });
+      if (await getOwner()) return res.status(403).json({ error: 'كلمة السر متعيّنة بالفعل' });
+      if (!(await saveOwner(pw, true))) return res.status(403).json({ error: 'كلمة السر متعيّنة بالفعل' });
+      return res.json({ token: makeToken() });
+    }
     if (action === 'login') {
       const body = JSON.parse((await readBody(req)).toString() || '{}');
-      if (!passwordOk(body.password)) return res.status(401).json({ error: 'كلمة السر غلط' });
+      if (!(await passwordOk(body.password))) { await new Promise(r => setTimeout(r, 800)); return res.status(401).json({ error: 'كلمة السر غلط' }); }
       return res.json({ token: makeToken() });
     }
     if (!checkToken(req)) return res.status(401).json({ error: 'سجّل الدخول' });
 
+    if (action === 'setpw') {
+      const body = JSON.parse((await readBody(req)).toString() || '{}');
+      if (!(await passwordOk(body.old))) return res.status(401).json({ error: 'كلمة السر الحالية غلط' });
+      if (String(body.password || '').length < 8) return res.status(400).json({ error: 'كلمة السر لازم تكون 8 حروف أو أكتر' });
+      await saveOwner(body.password, false);
+      return res.json({ ok: true });
+    }
     if (action === 'list') {
       const r = await sb('/rest/v1/releases?select=*&order=version_code.desc');
       return res.json(await r.json());

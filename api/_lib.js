@@ -21,9 +21,25 @@ exports.checkToken = (req) => {
   const good = sign(exp);
   return sig.length === good.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good));
 };
-exports.passwordOk = (pw) => {
-  const a = Buffer.from(String(pw || '')), b = Buffer.from(process.env.ADMIN_PASSWORD || '');
-  return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+const OWNER = '/storage/v1/object/chunks/_owner/pw.json';
+const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 64).toString('hex');
+exports.getOwner = async () => {
+  const r = await exports.sb(OWNER);
+  if (!r.ok) return null;
+  try { const o = await r.json(); return o && o.hash ? o : null; } catch (e) { return null; }
+};
+// create=true: only succeeds if no owner password exists yet (storage refuses overwrite without x-upsert)
+exports.saveOwner = async (pw, create) => {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const r = await exports.sb(OWNER, { method: 'POST', body: JSON.stringify({ salt, hash: hashPw(pw, salt) }),
+    headers: { 'Content-Type': 'application/json', 'x-upsert': create ? 'false' : 'true' } });
+  return r.ok;
+};
+exports.passwordOk = async (pw) => {
+  const o = await exports.getOwner();
+  if (!o || !pw) return false;
+  const a = Buffer.from(hashPw(pw, o.salt)), b = Buffer.from(o.hash);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 exports.readBody = (req) => new Promise((res, rej) => {
   const c = []; req.on('data', d => c.push(d)); req.on('end', () => res(Buffer.concat(c))); req.on('error', rej);

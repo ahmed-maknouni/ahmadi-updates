@@ -1,6 +1,6 @@
 <!doctype html><html lang="ar" dir="rtl"><head><title>لوحة التحديثات</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/icon.png"><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css"></head><body><div class="wrap">
 <div class="hdr"><img class="logo" src="/icon.png" alt=""><div class="title"><b>لوحة التحديثات</b><span>ارفع نسخة جديدة للأحمدي</span></div></div>
-<div id="login" class="card"><label>كلمة السر</label><input id="pw" type="password" autocomplete="current-password"><button class="pill" id="go">دخول</button><div id="lm" class="msg err"></div></div>
+<div id="login" class="card"><b id="lt" style="display:none">عيّن كلمة السر (أول مرة)</b><label id="ll">كلمة السر</label><input id="pw" type="password" autocomplete="current-password"><label id="l2" style="display:none">أعد كتابة كلمة السر</label><input id="pw2" type="password" autocomplete="new-password" style="display:none"><button class="pill" id="go">دخول</button><div id="lm" class="msg err"></div></div>
 <div id="app" hidden>
 <div class="card"><b>الإصدارات</b><div id="list"></div></div>
 <div class="card"><div class="drop" id="drop">اضغط لاختيار ملف الـ APK<br><small id="fn" style="opacity:.8"></small></div><input id="file" type="file" accept=".apk" hidden>
@@ -15,8 +15,14 @@ async function load(){const r=await api('list');if(r.status==401){T='';$('login'
 $('login').hidden=true;$('app').hidden=false;const l=await r.json();
 $('list').innerHTML=l.map(x=>'<div class="row"><span>'+x.version_name+' <span class="tag">'+x.version_code+'</span></span><a style="color:#E9CB86" href="'+x.apk_url+'">تحميل</a></div>').join('')||'<p style="opacity:.8">لا توجد إصدارات</p>';
 if(l[0])$('vc').value=l[0].version_code+1}
-$('go').onclick=async()=>{const r=await fetch('/api/admin?action=login',{method:'POST',body:JSON.stringify({password:$('pw').value})});const d=await r.json();
+let SETUP=false;
+async function init(){try{const d=await (await fetch('/api/admin?action=status')).json();SETUP=!!d.setup}catch(e){}
+if(SETUP){$('lt').style.display='';$('l2').style.display='';$('pw2').style.display='';$('go').textContent='حفظ كلمة السر ودخول';$('pw').autocomplete='new-password'}}
+$('go').onclick=async()=>{$('lm').textContent='';
+if(SETUP&&$('pw').value!==$('pw2').value){$('lm').textContent='الكلمتين مش متطابقتين';return}
+const r=await fetch('/api/admin?action='+(SETUP?'setup':'login'),{method:'POST',body:JSON.stringify({password:$('pw').value})});const d=await r.json();
 if(d.token){T=d.token;sessionStorage.setItem('t',T);load()}else $('lm').textContent=d.error||'خطأ'};
+init();
 $('drop').onclick=()=>$('file').click();$('file').onchange=()=>{$('fn').textContent=$('file').files[0]?.name||''};
 $('pub').onclick=async()=>{const f=$('file').files[0],m=$('m');m.className='msg';if(!f||!$('vn').value||!$('vc').value){m.className='msg err';m.textContent='كمّل الحقول واختار الملف';return}
 $('pub').disabled=true;const up=crypto.randomUUID();const C=4*1024*1024,n=Math.ceil(f.size/C);
