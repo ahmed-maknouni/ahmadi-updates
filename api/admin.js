@@ -60,11 +60,11 @@ module.exports = async (req, res) => {
       if (apk.slice(0, 2).toString() !== 'PK') return res.status(400).json({ error: 'الملف مش APK' });
       const sha256 = crypto.createHash('sha256').update(apk).digest('hex');
       const repo = process.env.GITHUB_REPO; // e.g. owner/ahmadi-releases
-      const tag = 'v' + versionName + '-' + versionCode;
+      const tag = 'v' + versionCode;
       const rel = await (await gh(`/repos/${repo}/releases`, { method: 'POST',
         body: JSON.stringify({ tag_name: tag, name: 'الأحمدي ' + versionName, body: notes || '' }) })).json();
       if (!rel.upload_url) return res.status(500).json({ error: 'GitHub: ' + (rel.message || 'فشل') });
-      const up = await fetch(rel.upload_url.replace('{?name,label}', '') + '?name=ahmadi-' + versionName + '.apk', {
+      const up = await fetch(rel.upload_url.replace('{?name,label}', '') + '?name=ahmadi-' + versionCode + '.apk', {
         method: 'POST', body: apk, headers: { Authorization: 'Bearer ' + process.env.GITHUB_TOKEN,
           'Content-Type': 'application/vnd.android.package-archive', 'User-Agent': 'ahmadi-updates' } });
       const asset = await up.json();
