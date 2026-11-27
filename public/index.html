@@ -1,0 +1,6 @@
+<!doctype html><html lang="ar" dir="rtl"><head><title>الأحمدي</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/icon.png"><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css"></head><body><div class="wrap hero">
+<img src="/icon.png" alt=""><h1 style="margin:14px 0 4px">الأحمدي</h1><div id="v" style="opacity:.84">...</div>
+<div class="card" style="text-align:right;margin-top:22px"><b>ما الجديد</b><p id="n" style="opacity:.84;margin:6px 0 0;font-size:14px"></p></div>
+<a id="dl" class="pill" href="#">تحميل آخر نسخة</a></div>
+<script>fetch('/api/version').then(r=>r.json()).then(d=>{if(!d.versionCode){v.textContent='لا توجد نسخة بعد';dl.style.display='none';return}
+v.textContent='الإصدار '+d.versionName+' · '+(d.sizeBytes/1048576).toFixed(0)+' ميجا';n.textContent=d.notes||'';dl.href=d.apkUrl})</script></body></html>

@@ -1,0 +1,66 @@
+const crypto = require('crypto');
+const { sb, latest, makeToken, checkToken, passwordOk, readBody } = require('./_lib');
+const gh = (path, opts = {}) => fetch('https://api.github.com' + path, { ...opts, headers: {
+  Authorization: 'Bearer ' + process.env.GITHUB_TOKEN, Accept: 'application/vnd.github+json',
+  'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'ahmadi-updates', ...(opts.headers || {}) } });
+
+module.exports = async (req, res) => {
+  const action = req.query.action;
+  try {
+    if (action === 'login') {
+      const body = JSON.parse((await readBody(req)).toString() || '{}');
+      if (!passwordOk(body.password)) return res.status(401).json({ error: 'كلمة السر غلط' });
+      return res.json({ token: makeToken() });
+    }
+    if (!checkToken(req)) return res.status(401).json({ error: 'سجّل الدخول' });
+
+    if (action === 'list') {
+      const r = await sb('/rest/v1/releases?select=*&order=version_code.desc');
+      return res.json(await r.json());
+    }
+    // Browser sends the APK in <=4MB pieces (Vercel body limit); pieces wait in private Supabase storage.
+    if (action === 'chunk') {
+      const { upload, i } = req.query;
+      if (!/^[a-f0-9-]{8,40}$/.test(upload) || !/^\d{1,5}$/.test(i)) return res.status(400).json({ error: 'bad' });
+      const buf = await readBody(req);
+      const r = await sb(`/storage/v1/object/chunks/${upload}/${String(i).padStart(5, '0')}`, {
+        method: 'POST', body: buf, headers: { 'Content-Type': 'application/octet-stream', 'x-upsert': 'true' } });
+      return res.status(r.ok ? 200 : 500).json({ ok: r.ok });
+    }
+    if (action === 'finalize') {
+      const m = JSON.parse((await readBody(req)).toString());
+      const { upload, versionName, versionCode, notes, forced } = m;
+      if (!/^[a-f0-9-]{8,40}$/.test(upload) || !versionName || !Number.isInteger(versionCode)) return res.status(400).json({ error: 'بيانات ناقصة' });
+      const cur = await latest();
+      if (cur && versionCode <= cur.version_code) return res.status(400).json({ error: `رقم الإصدار لازم يكون أكبر من ${cur.version_code}` });
+      const list = await (await sb('/storage/v1/object/list/chunks', { method: 'POST',
+        body: JSON.stringify({ prefix: upload, limit: 1000, sortBy: { column: 'name', order: 'asc' } }),
+        headers: { 'Content-Type': 'application/json' } })).json();
+      if (!list.length) return res.status(400).json({ error: 'مفيش ملف مرفوع' });
+      const parts = [];
+      for (const o of list) parts.push(Buffer.from(await (await sb(`/storage/v1/object/chunks/${upload}/${o.name}`)).arrayBuffer()));
+      const apk = Buffer.concat(parts);
+      if (apk.slice(0, 2).toString() !== 'PK') return res.status(400).json({ error: 'الملف مش APK' });
+      const sha256 = crypto.createHash('sha256').update(apk).digest('hex');
+      const repo = process.env.GITHUB_REPO; // e.g. owner/ahmadi-releases
+      const tag = 'v' + versionName + '-' + versionCode;
+      const rel = await (await gh(`/repos/${repo}/releases`, { method: 'POST',
+        body: JSON.stringify({ tag_name: tag, name: 'الأحمدي ' + versionName, body: notes || '' }) })).json();
+      if (!rel.upload_url) return res.status(500).json({ error: 'GitHub: ' + (rel.message || 'فشل') });
+      const up = await fetch(rel.upload_url.replace('{?name,label}', '') + '?name=ahmadi-' + versionName + '.apk', {
+        method: 'POST', body: apk, headers: { Authorization: 'Bearer ' + process.env.GITHUB_TOKEN,
+          'Content-Type': 'application/vnd.android.package-archive', 'User-Agent': 'ahmadi-updates' } });
+      const asset = await up.json();
+      if (!asset.browser_download_url) return res.status(500).json({ error: 'رفع GitHub فشل' });
+      const ins = await sb('/rest/v1/releases', { method: 'POST', body: JSON.stringify({
+        version_code: versionCode, version_name: versionName, notes: notes || '', apk_url: asset.browser_download_url,
+        sha256, size_bytes: apk.length, forced: forced !== false }),
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' } });
+      if (!ins.ok) return res.status(500).json({ error: 'قاعدة البيانات رفضت' });
+      await sb('/storage/v1/object/chunks', { method: 'DELETE', body: JSON.stringify({ prefixes: list.map(o => `${upload}/${o.name}`) }),
+        headers: { 'Content-Type': 'application/json' } });
+      return res.json({ ok: true, sha256, apkUrl: asset.browser_download_url });
+    }
+    res.status(404).json({ error: 'unknown' });
+  } catch (e) { res.status(500).json({ error: 'خطأ: ' + e.message }); }
+};

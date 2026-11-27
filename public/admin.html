@@ -1,0 +1,28 @@
+<!doctype html><html lang="ar" dir="rtl"><head><title>لوحة التحديثات</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/icon.png"><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css"></head><body><div class="wrap">
+<div class="hdr"><img class="logo" src="/icon.png" alt=""><div class="title"><b>لوحة التحديثات</b><span>ارفع نسخة جديدة للأحمدي</span></div></div>
+<div id="login" class="card"><label>كلمة السر</label><input id="pw" type="password" autocomplete="current-password"><button class="pill" id="go">دخول</button><div id="lm" class="msg err"></div></div>
+<div id="app" hidden>
+<div class="card"><b>الإصدارات</b><div id="list"></div></div>
+<div class="card"><div class="drop" id="drop">اضغط لاختيار ملف الـ APK<br><small id="fn" style="opacity:.8"></small></div><input id="file" type="file" accept=".apk" hidden>
+<label>اسم الإصدار</label><input id="vn" placeholder="2.3.5"><label>رقم الإصدار (لازم يزيد في كل نسخة)</label><input id="vc" type="number" inputmode="numeric">
+<label>ما الجديد</label><textarea id="nt" rows="3"></textarea>
+<div class="row"><span>تحديث إجباري للجميع</span><input id="fo" type="checkbox" checked style="width:22px;height:22px"></div>
+<button class="pill" id="pub">رفع ونشر التحديث</button><div class="bar"><i id="pr"></i></div><div id="m" class="msg"></div></div></div></div>
+<script>
+const $=i=>document.getElementById(i);let T=sessionStorage.getItem('t')||'';
+const api=(a,o={},q='')=>fetch('/api/admin?action='+a+q,{...o,headers:{Authorization:'Bearer '+T,...(o.headers||{})}});
+async function load(){const r=await api('list');if(r.status==401){T='';$('login').hidden=false;$('app').hidden=true;return}
+$('login').hidden=true;$('app').hidden=false;const l=await r.json();
+$('list').innerHTML=l.map(x=>'<div class="row"><span>'+x.version_name+' <span class="tag">'+x.version_code+'</span></span><a style="color:#E9CB86" href="'+x.apk_url+'">تحميل</a></div>').join('')||'<p style="opacity:.8">لا توجد إصدارات</p>';
+if(l[0])$('vc').value=l[0].version_code+1}
+$('go').onclick=async()=>{const r=await fetch('/api/admin?action=login',{method:'POST',body:JSON.stringify({password:$('pw').value})});const d=await r.json();
+if(d.token){T=d.token;sessionStorage.setItem('t',T);load()}else $('lm').textContent=d.error||'خطأ'};
+$('drop').onclick=()=>$('file').click();$('file').onchange=()=>{$('fn').textContent=$('file').files[0]?.name||''};
+$('pub').onclick=async()=>{const f=$('file').files[0],m=$('m');m.className='msg';if(!f||!$('vn').value||!$('vc').value){m.className='msg err';m.textContent='كمّل الحقول واختار الملف';return}
+$('pub').disabled=true;const up=crypto.randomUUID();const C=4*1024*1024,n=Math.ceil(f.size/C);
+try{for(let i=0;i<n;i++){const r=await api('chunk',{method:'POST',body:f.slice(i*C,(i+1)*C),headers:{'Content-Type':'application/octet-stream'}},'&upload='+up+'&i='+i);
+if(!r.ok)throw Error('فشل رفع جزء '+(i+1));$('pr').style.width=((i+1)/n*90)+'%';m.textContent='جارٍ الرفع '+Math.round((i+1)/n*100)+'%'}
+m.textContent='جارٍ النشر...';const r=await api('finalize',{method:'POST',body:JSON.stringify({upload:up,versionName:$('vn').value,versionCode:+$('vc').value,notes:$('nt').value,forced:$('fo').checked})});
+const d=await r.json();if(!d.ok)throw Error(d.error||'فشل');$('pr').style.width='100%';m.className='msg ok';m.textContent='تم النشر ✔';load()}
+catch(e){m.className='msg err';m.textContent=e.message}$('pub').disabled=false};
+if(T)load()</script></body></html>

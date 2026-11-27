@@ -1,0 +1,2 @@
+{ "functions": { "api/admin.js": { "maxDuration": 60, "memory": 1024 } },
+  "rewrites": [ { "source": "/admin", "destination": "/admin.html" } ] }
