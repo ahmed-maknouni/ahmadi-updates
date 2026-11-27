@@ -4,18 +4,19 @@
 <div id="app" hidden>
 <div class="card"><b>الإصدارات</b><div id="list"></div></div>
 <div class="card"><div class="drop" id="drop">اضغط لاختيار ملف الـ APK<br><small id="fn" style="opacity:.8"></small></div><input id="file" type="file" accept=".apk" hidden>
-<label>اسم الإصدار</label><input id="vn" value="الأحمدي"><label>رقم الإصدار (لازم يزيد في كل نسخة)</label><input id="vc" type="number" inputmode="numeric">
+<label>اسم الإصدار</label><input id="vn" value="الأحمدي"><label>رقم الإصدار (بيتقرا تلقائي من الـ APK)</label><input id="vc" type="number" inputmode="numeric" readonly>
 <label>ما الجديد</label><textarea id="nt" rows="3"></textarea>
 <div class="row"><span>تحديث إجباري للجميع</span><input id="fo" type="checkbox" checked style="width:22px;height:22px"></div>
 <button class="pill" id="pub">رفع ونشر التحديث</button><div class="bar"><i id="pr"></i></div><div id="m" class="msg"></div></div></div></div>
+<script src="/apkmeta.js"></script>
 <script>
 const $=i=>document.getElementById(i);let T=sessionStorage.getItem('t')||'';
 const api=(a,o={},q='')=>fetch('/api/admin?action='+a+q,{...o,headers:{Authorization:'Bearer '+T,...(o.headers||{})}});
 async function load(){const r=await api('list');if(r.status==401){T='';$('login').hidden=false;$('app').hidden=true;return}
 $('login').hidden=true;$('app').hidden=false;const l=await r.json();
 $('list').innerHTML=l.map(x=>'<div class="row"><span>'+x.version_name+' <span class="tag">'+x.version_code+'</span></span><a style="color:#E9CB86" href="'+x.apk_url+'">تحميل</a></div>').join('')||'<p style="opacity:.8">لا توجد إصدارات</p>';
-LAST=l[0]?l[0].version_code:0;if(l[0])$('vc').value=l[0].version_code+1}
-let SETUP=false,LAST=0;
+LAST=l[0]?l[0].version_code:0}
+let SETUP=false,LAST=0,META=null;const PKG='my.ahmed.quran2.ratel';
 async function init(){try{const d=await (await fetch('/api/admin?action=status')).json();SETUP=!!d.setup}catch(e){}
 if(SETUP){$('lt').style.display='';$('l2').style.display='';$('pw2').style.display='';$('go').textContent='حفظ كلمة السر ودخول';$('pw').autocomplete='new-password'}}
 $('go').onclick=async()=>{$('lm').textContent='';
@@ -23,15 +24,20 @@ if(SETUP&&$('pw').value!==$('pw2').value){$('lm').textContent='الكلمتين 
 const r=await fetch('/api/admin?action='+(SETUP?'setup':'login'),{method:'POST',body:JSON.stringify({password:$('pw').value})});const d=await r.json();
 if(d.token){T=d.token;sessionStorage.setItem('t',T);load()}else $('lm').textContent=d.error||'خطأ'};
 init();
-$('drop').onclick=()=>$('file').click();$('file').onchange=()=>{$('fn').textContent=$('file').files[0]?.name||''};
+$('drop').onclick=()=>$('file').click();$('file').onchange=async()=>{const f=$('file').files[0],m=$('m');META=null;$('fn').textContent=f?.name||'';if(!f)return;m.className='msg';m.textContent='';
+try{META=await apkMeta(f)}catch(e){m.className='msg err';m.textContent='مش قادر أقرا رقم الإصدار من الملف ده. اتأكد إنه ملف APK صحيح';return}
+if(META.package!==PKG){m.className='msg err';m.textContent='الملف ده تطبيق تاني ('+META.package+') مش الأحمدي';META=null;return}
+$('vc').value=META.versionCode;$('fn').textContent=f.name+' · رقم الإصدار '+META.versionCode+(META.versionName?' ('+META.versionName+')':'');
+if(META.versionCode<=LAST){m.className='msg err';m.textContent='رقم الإصدار في الملف ('+META.versionCode+') لازم يكون أكبر من آخر إصدار منشور ('+LAST+'). زوّد versionCode في التطبيق وابنيه تاني'}};
 $('pub').onclick=async()=>{const f=$('file').files[0],m=$('m');m.className='msg';if(!f||!$('vn').value||!$('vc').value){m.className='msg err';m.textContent='كمّل الحقول واختار الملف';return}
+if(f&&!META){m.className='msg err';m.textContent='مش قادر أقرا رقم الإصدار من الملف. اختار ملف APK صحيح';return}
 const raw=$('vc').value.trim(),vc=Number(raw);
 if(!/^\d+$/.test(raw)||!Number.isInteger(vc)||vc<1){m.className='msg err';m.textContent='رقم الإصدار لازم يكون رقم صحيح من غير كسور أو حروف (مثال: 12)';return}
 if(vc<=LAST){m.className='msg err';m.textContent='رقم الإصدار لازم يكون أكبر من آخر إصدار منشور ('+LAST+')';return}
 $('pub').disabled=true;const up=crypto.randomUUID();const C=4*1024*1024,n=Math.ceil(f.size/C);
 try{for(let i=0;i<n;i++){const r=await api('chunk',{method:'POST',body:f.slice(i*C,(i+1)*C),headers:{'Content-Type':'application/octet-stream'}},'&upload='+up+'&i='+i);
 if(!r.ok)throw Error('فشل رفع جزء '+(i+1));$('pr').style.width=((i+1)/n*90)+'%';m.textContent='جارٍ الرفع '+Math.round((i+1)/n*100)+'%'}
-m.textContent='جارٍ النشر...';const r=await api('finalize',{method:'POST',body:JSON.stringify({upload:up,versionName:$('vn').value,versionCode:+$('vc').value,notes:$('nt').value,forced:$('fo').checked})});
+m.textContent='جارٍ النشر...';const r=await api('finalize',{method:'POST',body:JSON.stringify({upload:up,versionName:$('vn').value,versionCode:+$('vc').value,notes:$('nt').value.trim()||('تحسينات وإصلاحات في الأحمدي (الإصدار '+(META.versionName||META.versionCode)+')'),forced:$('fo').checked})});
 const d=await r.json();if(!d.ok)throw Error(d.error||'فشل');$('pr').style.width='100%';m.className='msg ok';m.textContent='تم النشر ✔';load()}
 catch(e){m.className='msg err';m.textContent=e.message}$('pub').disabled=false};
 if(T)load()</script></body></html>
