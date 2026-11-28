@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { signerFingerprints } = require('./_apk');
+const { verifyApk } = require('./_apk');
 const { sb, latest, makeToken, checkToken, passwordOk, getOwner, saveOwner, readBody } = require('./_lib');
 const gh = (path, opts = {}) => fetch('https://api.github.com' + path, { ...opts, headers: {
   Authorization: 'Bearer ' + process.env.GITHUB_TOKEN, Accept: 'application/vnd.github+json',
@@ -60,8 +60,11 @@ module.exports = async (req, res) => {
       const apk = Buffer.concat(parts);
       if (apk.slice(0, 2).toString() !== 'PK') return res.status(400).json({ error: 'الملف مش APK' });
       let fps;
-      try { fps = signerFingerprints(apk); } catch (e) { fps = []; }
-      if (!fps.length) return res.status(400).json({ error: 'مش قادر أقرا توقيع الملف. لازم يكون موقّع بتوقيع v2 أو v3 (الافتراضي في Gradle)' });
+      try { fps = verifyApk(apk).fingerprints; } catch (e) {
+        const msg = e.message === 'nosig' ? 'الملف مش موقّع بتوقيع v2 أو v3 (الافتراضي في Gradle). مش هقبله'
+          : 'التوقيع بتاع الملف مش سليم أو الملف اتعدّل بعد التوقيع (' + e.message + '). اترفض عشان الأمان';
+        return res.status(400).json({ error: msg });
+      }
       let known = (process.env.KNOWN_SIGNERS || '').toLowerCase().split(/[\s,]+/).filter(Boolean);
       const sr = await sb('/storage/v1/object/chunks/_owner/signer.json');
       if (sr.status === 200) { try { known = known.concat((await sr.json()).fps || []); } catch (e) {} }
